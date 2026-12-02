@@ -1,0 +1,1933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Paste a live HLS audio stream URL and play it in the browser. Captions are detected from the HLS manifest and loaded automatically." />
+<meta name="theme-color" content="#f4f7fb" />
+<meta name="color-scheme" content="light" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2338bdf8'/%3E%3Cstop offset='1' stop-color='%235eead4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cg stroke='%2304151a' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M8 13v6M12 9v14M16 6v20M20 10v12M24 13v6'/%3E%3C/g%3E%3C/svg%3E" />
+<title>HLS Audio Player</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f7fb;
+    --panel: #ffffff;
+    --panel-2: #f1f5f9;
+    --line: #dce4ef;
+    --line-strong: #c7d3e2;
+    --text: #0f172a;
+    --muted: #5b6b80;
+    --accent: #0d9488;
+    --accent-2: #0284c7;
+    --danger: #b91c1c;
+    --radius: 18px;
+  }
+
+  *,
+  *::before,
+  *::after { box-sizing: border-box; }
+
+  [hidden] { display: none !important; }
+
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background:
+      radial-gradient(1100px 560px at 12% -10%, rgba(2, 132, 199, 0.10), transparent 62%),
+      radial-gradient(900px 520px at 92% 0%, rgba(13, 148, 136, 0.08), transparent 58%),
+      var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    width: 100%;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 48px 20px 64px;
+  }
+
+  /* ---------- header ---------- */
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 30px;
+  }
+
+  .logo {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+    color: #ffffff;
+    background: linear-gradient(135deg, var(--accent-2), var(--accent));
+    box-shadow: 0 10px 26px rgba(2, 132, 199, 0.22);
+  }
+
+  .logo svg { width: 24px; height: 24px; }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(22px, 3vw, 28px);
+    letter-spacing: -0.02em;
+  }
+
+  /* ---------- url bar ---------- */
+
+  .urlbar {
+    display: flex;
+    gap: 10px;
+  }
+
+  .urlbar input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 52px;
+    padding: 0 16px;
+    color: var(--text);
+    font: inherit;
+    font-size: 14.5px;
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    outline: none;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+  .urlbar input::placeholder { color: #93a1b5; }
+
+  .urlbar input:focus {
+    border-color: rgba(13, 148, 136, 0.55);
+    box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.12);
+  }
+
+  .urlbar button {
+    flex: 0 0 auto;
+    height: 52px;
+    padding: 0 22px;
+    color: #ffffff;
+    font: inherit;
+    font-size: 14.5px;
+    font-weight: 700;
+    background: linear-gradient(135deg, #0369a1, #0f766e);
+    border: 0;
+    border-radius: 13px;
+    cursor: pointer;
+    box-shadow: 0 8px 22px rgba(3, 105, 161, 0.22);
+    transition: transform 0.12s, filter 0.15s;
+  }
+
+  .urlbar button:hover { filter: brightness(1.06); }
+  .urlbar button:active { transform: translateY(1px); }
+
+  .hint {
+    margin: 10px 2px 0;
+    color: #64748b;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  .hint .shortcut { white-space: nowrap; }
+
+  kbd {
+    padding: 1px 6px;
+    color: #334155;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    background: #ffffff;
+    border: 1px solid #d3dde9;
+    border-bottom-width: 2px;
+    border-radius: 5px;
+  }
+
+  /* ---------- player ---------- */
+
+  .player {
+    margin-top: 24px;
+    padding: 16px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: 0 22px 55px rgba(15, 23, 42, 0.08);
+  }
+
+  .stage {
+    position: relative;
+    height: 250px;
+    overflow: hidden;
+    border: 1px solid #e1e9f3;
+    border-radius: 14px;
+    background:
+      radial-gradient(120% 130% at 50% 0%, rgba(2, 132, 199, 0.10), transparent 60%),
+      linear-gradient(180deg, #eef6fd, #fafcff);
+  }
+
+  .stage video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s;
+  }
+
+  .stage.has-video video { opacity: 1; }
+
+  .viz {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 0 28px;
+    transition: opacity 0.25s;
+  }
+
+  .stage.has-video .viz { opacity: 0; }
+
+  .viz span {
+    flex: 0 1 6px;
+    height: calc(130px * var(--h, 0.6));
+    min-height: 8px;
+    border-radius: 99px;
+    background: linear-gradient(180deg, #38bdf8, #14b8a6);
+    opacity: 0.4;
+    transform: scaleY(0.18);
+    transform-origin: center;
+    animation: bar 1s ease-in-out infinite alternate;
+    animation-duration: var(--d, 1s);
+    animation-delay: var(--delay, 0s);
+    animation-play-state: paused;
+  }
+
+  .viz.playing span {
+    opacity: 0.8;
+    animation-play-state: running;
+  }
+
+  @keyframes bar {
+    from { transform: scaleY(0.15); }
+    to { transform: scaleY(1); }
+  }
+
+  .stage-top {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 9px;
+    color: #0f172a;
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    background: rgba(255, 255, 255, 0.86);
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    border-radius: 999px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.10);
+    backdrop-filter: blur(8px);
+  }
+
+  button.badge {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+
+  button.badge:hover { background: #ffffff; }
+
+  #liveBadge { color: #b91c1c; }
+  #liveBadge .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #ef4444;
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5);
+    animation: pulse 1.8s ease-out infinite;
+  }
+
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+    70% { box-shadow: 0 0 0 7px rgba(239, 68, 68, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+  }
+
+  #ccBadge {
+    margin-left: auto;
+    color: #0f766e;
+    border-color: rgba(13, 148, 136, 0.30);
+  }
+
+  .captions {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(92%, 760px);
+    padding: 7px 13px;
+    color: #fff;
+    font-size: clamp(15px, 2.2vw, 19px);
+    font-weight: 400;
+    line-height: 1.4;
+    text-align: center;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    background: rgba(8, 13, 21, 0.80);
+    border-radius: 10px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    opacity: 0;
+    transition: opacity 0.12s;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    backdrop-filter: blur(3px);
+  }
+
+  .captions.on {
+    opacity: 1;
+    pointer-events: auto;
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+  }
+
+  /* Styling carried by the stream's WebVTT cues */
+  .captions .vtt-b { font-weight: 800; }
+  .captions .vtt-i { font-style: italic; }
+  .captions .vtt-u { text-decoration: underline; text-underline-offset: 2px; }
+
+  .captions .cue-white { color: #ffffff; }
+  .captions .cue-lime { color: #bef264; }
+  .captions .cue-cyan { color: #67e8f9; }
+  .captions .cue-red { color: #f87171; }
+  .captions .cue-yellow { color: #fde047; }
+  .captions .cue-magenta { color: #f0abfc; }
+  .captions .cue-blue { color: #93c5fd; }
+  .captions .cue-black { color: #cbd5e1; }
+
+  .captions .cue-bg_white { background: #f8fafc; color: #0f172a; border-radius: 0.18em; }
+  .captions .cue-bg_black { background: #0b0f15; color: #ffffff; border-radius: 0.18em; }
+  .captions .cue-bg_lime { background: #bef264; color: #14210b; border-radius: 0.18em; }
+  .captions .cue-bg_cyan { background: #67e8f9; color: #082028; border-radius: 0.18em; }
+  .captions .cue-bg_red { background: #dc2626; color: #ffffff; border-radius: 0.18em; }
+  .captions .cue-bg_yellow { background: #fde047; color: #1f1a00; border-radius: 0.18em; }
+  .captions .cue-bg_magenta { background: #e879f9; color: #24062b; border-radius: 0.18em; }
+  .captions .cue-bg_blue { background: #2563eb; color: #ffffff; border-radius: 0.18em; }
+
+  .captions .vtt-rt { font-size: 0.62em; vertical-align: super; opacity: 0.9; }
+
+  /* Karaoke timestamp tags: text that has not been reached yet is dimmed */
+  .captions [data-at] { transition: opacity 0.15s linear; }
+  .captions .vtt-future { opacity: 0.42; }
+
+  .loading {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(248, 250, 252, 0.72);
+    backdrop-filter: blur(4px);
+  }
+
+  .spinner {
+    width: 32px;
+    height: 32px;
+    border: 3px solid rgba(15, 23, 42, 0.12);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- controls ---------- */
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 14px;
+  }
+
+  .icon-btn {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    color: var(--text);
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    transition: background 0.15s, border-color 0.15s;
+  }
+
+  .icon-btn:hover:not(:disabled) {
+    background: var(--panel-2);
+    border-color: var(--line-strong);
+  }
+
+  .icon-btn:disabled { opacity: 0.4; cursor: default; }
+  .icon-btn svg { width: 20px; height: 20px; }
+
+  #playBtn .icon-pause { display: none; }
+  #playBtn.playing .icon-play { display: none; }
+  #playBtn.playing .icon-pause { display: block; }
+
+  #muteBtn .icon-muted { display: none; }
+  #muteBtn.muted .icon-volume { display: none; }
+  #muteBtn.muted .icon-muted { display: block; }
+
+  .timeline {
+    flex: 1 1 200px;
+    min-width: 140px;
+  }
+
+  input[type="range"] {
+    display: block;
+    width: 100%;
+    height: 22px;
+    margin: 0;
+    background: transparent;
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+  }
+
+  input[type="range"]:disabled { opacity: 0.4; cursor: default; }
+
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--accent) var(--fill, 0%), #dbe3ee var(--fill, 0%));
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -4px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.16);
+  }
+
+  input[type="range"]::-moz-range-track {
+    height: 6px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--accent) var(--fill, 0%), #dbe3ee var(--fill, 0%));
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 4px rgba(13, 148, 136, 0.16);
+  }
+
+  input[type="range"]:focus-visible {
+    outline: 2px solid rgba(13, 148, 136, 0.45);
+    outline-offset: 3px;
+    border-radius: 99px;
+  }
+
+  .time {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 1px;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .volume {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 1 140px;
+    min-width: 96px;
+  }
+
+  .volume .icon-btn {
+    width: 38px;
+    height: 38px;
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .volume .icon-btn:hover { background: var(--panel-2); border-color: var(--line); }
+  .volume input[type="range"] { flex: 1 1 auto; min-width: 40px; }
+  .volume input[type="range"]::-webkit-slider-runnable-track { height: 5px; }
+  .volume input[type="range"]::-moz-range-track { height: 5px; }
+  .volume input[type="range"]::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -3.5px; }
+  .volume input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; }
+
+  #rate {
+    flex: 0 0 auto;
+    height: 38px;
+    padding: 0 8px;
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  #rate:focus-visible,
+  #captionSelect:focus-visible {
+    border-color: rgba(13, 148, 136, 0.55);
+    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
+  }
+
+  /* ---------- caption bar ---------- */
+
+  .trackbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 9px 12px;
+    margin-top: 15px;
+    padding-top: 15px;
+    border-top: 1px solid var(--line);
+  }
+
+  .track-label {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+
+  #captionSelect {
+    height: 36px;
+    min-width: 170px;
+    max-width: 100%;
+    padding: 0 10px;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    background: #ffffff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  #captionSelect:disabled { opacity: 0.5; cursor: default; }
+
+  .status {
+    flex: 1 1 220px;
+    min-width: 150px;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.45;
+    text-align: right;
+  }
+
+  .status[data-kind="ok"] { color: #15803d; }
+  .status[data-kind="error"] { color: var(--danger); }
+
+  a {
+    color: #0369a1;
+  }
+
+  .demo-link {
+    flex: 0 0 auto;
+    margin-left: auto;
+    font-size: 12.5px;
+    color: var(--muted);
+    text-underline-offset: 3px;
+  }
+
+  .demo-link:hover { color: var(--text); }
+
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 20px;
+    margin-top: 26px;
+    color: #7b8aa0;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  footer a { color: #5b6b80; }
+
+  noscript p {
+    margin-top: 20px;
+    color: var(--danger);
+  }
+
+  @media (max-width: 620px) {
+    .app { padding: 30px 14px 50px; }
+    .head { align-items: flex-start; }
+    .urlbar { flex-direction: column; }
+    .urlbar button { height: 48px; }
+    .stage { height: 200px; }
+    .controls { flex-wrap: wrap; }
+    .timeline { order: 3; flex-basis: 100%; }
+    .volume { margin-left: auto; }
+    .status { flex-basis: 100%; text-align: left; }
+    .demo-link { margin-left: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .viz span { animation: none; transform: scaleY(0.45); }
+    #liveBadge .dot { animation: none; }
+    .spinner { animation-duration: 1.6s; }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="head">
+    <span class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4" />
+      </svg>
+    </span>
+    <div>
+      <h1>HLS Audio Player</h1>
+    </div>
+  </header>
+
+  <form class="urlbar" id="loadForm" autocomplete="off">
+    <input
+      id="urlInput"
+      type="url"
+      inputmode="url"
+      spellcheck="false"
+      placeholder="https://example.com/live/stream.m3u8"
+      aria-label="HLS stream URL"
+      required
+    />
+    <button type="submit">Load stream</button>
+  </form>
+  <p class="hint">
+    Shortcuts:
+    <span class="shortcut"><kbd>Space</kbd> play/pause</span> ·
+    <span class="shortcut"><kbd>←</kbd><kbd>→</kbd> seek 10s</span> ·
+    <span class="shortcut"><kbd>M</kbd> mute</span> ·
+    <span class="shortcut"><kbd>C</kbd> captions</span>
+  </p>
+
+  <section class="player" aria-label="Player">
+    <div class="stage" id="stage">
+      <video id="media" playsinline preload="metadata" crossorigin="anonymous"></video>
+      <div class="viz" id="viz" aria-hidden="true"></div>
+      <div class="captions" id="captions"></div>
+
+      <div class="stage-top">
+        <button class="badge" id="liveBadge" type="button" title="Jump to the live edge" hidden>
+          <span class="dot"></span>Live
+        </button>
+        <span class="badge" id="ccBadge" title="Captions are on" hidden>CC</span>
+      </div>
+
+      <div class="loading" id="loading" hidden>
+        <span class="spinner" role="status" aria-label="Loading stream"></span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="icon-btn" id="playBtn" type="button" aria-label="Play" disabled>
+        <svg class="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M8 5.14v13.72a1 1 0 0 0 1.54.84l10.3-6.86a1 1 0 0 0 0-1.68L9.54 4.3A1 1 0 0 0 8 5.14Z" />
+        </svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <rect x="6.5" y="5" width="4" height="14" rx="1.2" />
+          <rect x="13.5" y="5" width="4" height="14" rx="1.2" />
+        </svg>
+      </button>
+
+      <div class="timeline">
+        <input type="range" id="seek" min="0" max="100" step="0.01" value="0" aria-label="Seek" disabled />
+        <div class="time">
+          <span id="position">0:00</span>
+          <span id="duration">--:--</span>
+        </div>
+      </div>
+
+      <div class="volume">
+        <button class="icon-btn" id="muteBtn" type="button" aria-label="Mute">
+          <svg class="icon-volume" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M4 9.6v4.8a1 1 0 0 0 1 1h2.9l4.1 3.3a1 1 0 0 0 1.63-.78V6.08a1 1 0 0 0-1.63-.78L7.9 8.6H5a1 1 0 0 0-1 1Z" />
+            <path d="M16.5 8.6a4.8 4.8 0 0 1 0 6.8M18.9 6.2a8.2 8.2 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <svg class="icon-muted" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M4 9.6v4.8a1 1 0 0 0 1 1h2.9l4.1 3.3a1 1 0 0 0 1.63-.78V6.08a1 1 0 0 0-1.63-.78L7.9 8.6H5a1 1 0 0 0-1 1Z" />
+            <path d="m16.2 9.6 5 4.8M21.2 9.6l-5 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </button>
+        <input type="range" id="volume" min="0" max="1" step="0.01" value="1" aria-label="Volume" />
+      </div>
+
+      <select id="rate" aria-label="Playback speed">
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.25">1.25×</option>
+        <option value="1.5">1.5×</option>
+        <option value="2">2×</option>
+      </select>
+    </div>
+
+    <div class="trackbar">
+      <label class="track-label" for="captionSelect">Captions</label>
+      <select id="captionSelect" disabled>
+        <option value="-1">Off</option>
+      </select>
+      <span class="status" id="status" role="status" data-kind="info">No stream loaded</span>
+      <a class="demo-link" id="demoLink" href="#" title="Load a public test stream with 8 subtitle tracks">Try a demo</a>
+    </div>
+  </section>
+
+  <footer>
+    <span>Powered by <a href="https://github.com/video-dev/hls.js" target="_blank" rel="noopener">hls.js</a></span>
+  </footer>
+
+  <noscript><p>JavaScript is required to play HLS streams in this page.</p></noscript>
+</main>
+
+<script
+  src="https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js"
+  integrity="sha384-p9vgU/7IYJWd3I4STrtqxqR/2cAQlhIX7D/HrTnIMEjjcUox165b7se7sxmm3zDg"
+  crossorigin="anonymous"
+></script>
+<script>
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+
+  const el = {
+    form: $('loadForm'),
+    input: $('urlInput'),
+    stage: $('stage'),
+    media: $('media'),
+    viz: $('viz'),
+    captions: $('captions'),
+    loading: $('loading'),
+    live: $('liveBadge'),
+    cc: $('ccBadge'),
+    play: $('playBtn'),
+    seek: $('seek'),
+    position: $('position'),
+    duration: $('duration'),
+    mute: $('muteBtn'),
+    volume: $('volume'),
+    rate: $('rate'),
+    captionSelect: $('captionSelect'),
+    status: $('status'),
+    demo: $('demoLink'),
+  };
+
+  const media = el.media;
+
+  const DEMO_URL =
+    'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8';
+  const LS_URL = 'hls-audio-player:last-url';
+  const LS_LANG = 'hls-audio-player:caption-lang';
+  const INBAND_LABEL_PREFIX = 'Embedded captions ';
+
+  let hls = null;
+  let playerMode = 'idle'; // 'idle' | 'hls' | 'native'
+  let nativeTracks = [];
+  let chosen = '-1'; // '-1' | 'cc' | <track index>
+  let activeTextTrack = null;
+  let autoPicked = false;
+  let userInteracted = false;
+  let isLive = false;
+  let seeking = false;
+  let baselineTracks = [];
+  let captionKey = '';
+  let karaokeChunks = [];
+  let captionHoldTimer = 0;
+  let lastCueEnd = 0;
+  let tracksTimer = 0;
+  let recoveryAttempts = 0;
+  let pauseLoadTimer = 0;
+  let loadStopped = false;
+
+  /* ------------------------------------------------------------------ */
+  /* helpers                                                             */
+  /* ------------------------------------------------------------------ */
+
+  function setStatus(text, kind = 'info') {
+    el.status.textContent = text;
+    el.status.dataset.kind = kind;
+  }
+
+  function setLoading(on) {
+    el.loading.hidden = !on;
+  }
+
+  function normalizeUrl(raw) {
+    let value = String(raw || '').trim();
+    if (!value) return null;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = 'https://' + value;
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+      return url.href;
+    } catch {
+      return null;
+    }
+  }
+
+  function formatTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) seconds = 0;
+    seconds = Math.floor(seconds + 1e-6);
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = seconds % 60;
+    return h
+      ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+      : `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function paintRange(input) {
+    const min = Number(input.min) || 0;
+    const max = Number(input.max);
+    const value = Number(input.value);
+    const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
+    input.style.setProperty('--fill', Math.max(0, Math.min(100, pct)).toFixed(2) + '%');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* caption track discovery                                             */
+  /* ------------------------------------------------------------------ */
+
+  function captionTextTracks() {
+    const out = [];
+    const tracks = media.textTracks;
+    for (let i = 0; i < tracks.length; i++) {
+      const track = tracks[i];
+      if (baselineTracks.indexOf(track) !== -1) continue;
+      if (track.kind === 'subtitles' || track.kind === 'captions') out.push(track);
+    }
+    return out;
+  }
+
+  function hasInBandCaptions() {
+    return playerMode === 'hls' && captionTextTracks().some(isInBandTrack);
+  }
+
+  function isInBandTrack(track) {
+    return track.kind === 'captions' && track.label.indexOf(INBAND_LABEL_PREFIX) === 0;
+  }
+
+  // CEA-608/708 text tracks are rendered by the browser if set to "showing".
+  // Keep them hidden (cues still load) so only our own overlay is drawn.
+  function applyInBandModes() {
+    if (playerMode !== 'hls' || !hls) return;
+    for (const track of captionTextTracks()) {
+      if (!isInBandTrack(track)) continue;
+      try {
+        track.mode = chosen === 'cc' ? 'hidden' : 'disabled';
+      } catch {}
+    }
+  }
+
+  function isForcedTrack(track) {
+    if (track.forced === true) return true;
+    const forced = track.attrs && track.attrs.FORCED;
+    return String(forced || '').toUpperCase() === 'YES';
+  }
+
+  function getTracks() {
+    if (playerMode === 'hls' && hls) {
+      return hls.subtitleTracks.map((track, i) => ({
+        value: String(i),
+        name: track.name || (track.attrs && track.attrs.NAME) || `Track ${i + 1}`,
+        lang: track.lang || (track.attrs && track.attrs.LANGUAGE) || '',
+        forced: isForcedTrack(track),
+      }));
+    }
+    return nativeTracks.map((track, i) => ({
+      value: String(i),
+      name: track.label || track.language || `Track ${i + 1}`,
+      lang: track.language || '',
+      forced: false,
+    }));
+  }
+
+  function displayLabel(track) {
+    if (!track.lang) return track.name;
+    const tag = `(${track.lang})`;
+    return track.name.toLowerCase().includes(tag) ? track.name : `${track.name} ${tag}`;
+  }
+
+  function refreshNativeTracks() {
+    nativeTracks = captionTextTracks();
+  }
+
+  function rebuildCaptions() {
+    if (playerMode === 'native') refreshNativeTracks();
+
+    const items = getTracks();
+    const inBand = hasInBandCaptions();
+    const options = [new Option('Off', '-1')];
+    for (const track of items) options.push(new Option(displayLabel(track), track.value));
+    if (inBand) options.push(new Option('Embedded captions (CEA-608)', 'cc'));
+
+    el.captionSelect.replaceChildren(...options);
+
+    const exists = Array.from(el.captionSelect.options).some((o) => o.value === chosen);
+    if (!exists) chosen = '-1';
+    el.captionSelect.value = chosen;
+    el.captionSelect.disabled = items.length === 0 && !inBand;
+    el.cc.hidden = chosen === '-1';
+  }
+
+  function langMatches(lang, pref) {
+    const primary = String(lang || '').toLowerCase().replace('_', '-').split('-')[0];
+    return primary === pref;
+  }
+
+  function autoPick() {
+    if (autoPicked || userInteracted || playerMode === 'idle') return;
+
+    const items = getTracks();
+    if (items.length) {
+      let pref = '';
+      try {
+        pref = (localStorage.getItem(LS_LANG) || '').toLowerCase();
+      } catch {}
+
+      const preferred = items.filter((t) => !t.forced);
+      const pool = preferred.length ? preferred : items;
+      let pick = null;
+
+      if (pref) pick = pool.find((t) => langMatches(t.lang, pref)) || null;
+      if (!pick) pick = pool.find((t) => langMatches(t.lang, 'en')) || null;
+      if (!pick) pick = pool[0];
+
+      selectCaption(pick.value, { silent: true });
+      autoPicked = true;
+      announce();
+    } else if (hasInBandCaptions()) {
+      selectCaption('cc', { silent: true });
+      autoPicked = true;
+      announce();
+    }
+  }
+
+  function selectCaption(value, { silent = false } = {}) {
+    const changed = String(value) !== chosen;
+    chosen = String(value);
+    if (changed) {
+      lastCueEnd = -Infinity;
+      clearCaption();
+    }
+
+    if (playerMode === 'hls' && hls) {
+      hls.subtitleTrack = chosen === 'cc' || chosen === '-1' ? -1 : Number.parseInt(chosen, 10);
+      applyInBandModes();
+    } else if (playerMode === 'native') {
+      nativeTracks.forEach((track, i) => {
+        try { track.mode = String(i) === chosen ? 'hidden' : 'disabled'; } catch {}
+      });
+    }
+
+    const options = el.captionSelect.options;
+    for (let i = 0; i < options.length; i++) {
+      if (options[i].value === chosen) {
+        el.captionSelect.value = chosen;
+        break;
+      }
+    }
+    el.cc.hidden = chosen === '-1';
+    if (chosen === '-1') clearCaption();
+
+    queueMicrotask(syncTextTracks);
+
+    if (!silent) {
+      userInteracted = true;
+      if (chosen !== '-1' && chosen !== 'cc') {
+        const track = getTracks().find((t) => t.value === chosen);
+        if (track && track.lang) {
+          try {
+            localStorage.setItem(LS_LANG, track.lang.toLowerCase().replace('_', '-').split('-')[0]);
+          } catch {}
+        }
+      }
+      announce();
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* caption rendering                                                   */
+  /* ------------------------------------------------------------------ */
+
+  function syncTextTracks() {
+    if (playerMode === 'idle') return;
+
+    const tracks = captionTextTracks();
+    let candidate = null;
+    if (chosen !== '-1') {
+      candidate =
+        tracks.find((t) => t.mode === 'hidden') ||
+        tracks.find((t) => t.mode === 'showing') ||
+        null;
+    }
+
+    if (candidate === activeTextTrack) {
+      renderCues();
+      return;
+    }
+
+    if (activeTextTrack) activeTextTrack.removeEventListener('cuechange', onCueChange);
+    activeTextTrack = candidate;
+
+    if (activeTextTrack) {
+      activeTextTrack.addEventListener('cuechange', onCueChange);
+      renderCues();
+    } else {
+      clearCaption();
+    }
+  }
+
+  function onCueChange() {
+    renderCues();
+  }
+
+  const VTT_TAG = /<([^<>]*)>/g;
+  const VTT_TIMESTAMP = /^(?:(\d{1,3}):)?(\d{2}):(\d{2})\.(\d{3})$/;
+
+  function parseTimestamp(value) {
+    const match = VTT_TIMESTAMP.exec(String(value).trim());
+    if (!match) return null;
+    return (
+      (match[1] ? Number(match[1]) * 3600 : 0) +
+      Number(match[2]) * 60 +
+      Number(match[3]) +
+      Number(match[4]) / 1000
+    );
+  }
+
+  function decodeEntities(value) {
+    return value.replace(/&(#x?[0-9a-f]+|[a-z][a-z0-9]*);/gi, (match, entity) => {
+      const key = entity.toLowerCase();
+      if (key === 'amp') return '&';
+      if (key === 'lt') return '<';
+      if (key === 'gt') return '>';
+      if (key === 'quot') return '"';
+      if (key === 'apos') return "'";
+      if (key === 'nbsp') return ' ';
+      if (key === 'lrm') return '\u200e';
+      if (key === 'rlm') return '\u200f';
+      if (key[0] === '#') {
+        const code = key[1] === 'x' ? parseInt(key.slice(2), 16) : parseInt(key.slice(1), 10);
+        if (Number.isFinite(code) && code > 0 && code <= 0x10ffff) {
+          try { return String.fromCodePoint(code); } catch {}
+        }
+      }
+      return match;
+    });
+  }
+
+  function safeCueClass(name) {
+    return String(name).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  }
+
+  function cueStyle(stack) {
+    const classes = new Set();
+    let lang = '';
+    for (const frame of stack) {
+      if (frame.tag === 'b') classes.add('vtt-b');
+      else if (frame.tag === 'i') classes.add('vtt-i');
+      else if (frame.tag === 'u') classes.add('vtt-u');
+      else if (frame.tag === 'v') classes.add('vtt-v');
+      else if (frame.tag === 'ruby') classes.add('vtt-ruby');
+      else if (frame.tag === 'rt') classes.add('vtt-rt');
+      else if (frame.tag === 'lang') lang = frame.value || lang;
+      else if (frame.tag === 'c') {
+        for (const name of frame.classes) {
+          const safe = safeCueClass(name);
+          if (safe) classes.add('cue-' + safe);
+        }
+      }
+    }
+    return { classes: Array.from(classes).sort().join(' '), lang };
+  }
+
+  function buildCueContent(text, cue) {
+    const cueStart = cue && Number.isFinite(cue.startTime) ? cue.startTime : 0;
+    const cueEnd = cue && Number.isFinite(cue.endTime) ? cue.endTime : cueStart;
+    const duration = Math.max(0, cueEnd - cueStart);
+
+    const timestamps = [];
+    let match;
+    VTT_TAG.lastIndex = 0;
+    while ((match = VTT_TAG.exec(text))) {
+      const stamp = parseTimestamp(match[1]);
+      if (stamp !== null) timestamps.push(stamp);
+      if (timestamps.length > 64) break;
+    }
+
+    // WebVTT karaoke timestamps are media timestamps; some files use offsets
+    // relative to the cue instead. Pick whichever interpretation fits the cue.
+    const absolute =
+      timestamps.length > 0 &&
+      timestamps.every((t) => t >= cueStart - 0.01 && t <= cueEnd + 0.01);
+    const relative =
+      timestamps.length > 0 &&
+      !absolute &&
+      timestamps.every((t) => t >= 0 && t <= duration + 0.01);
+
+    const fragment = document.createDocumentFragment();
+    const stack = [];
+    const karaoke = timestamps.length > 0;
+    let segmentTime = cueStart;
+    let buffer = null;
+
+    function flush() {
+      if (!buffer || !buffer.text) {
+        buffer = null;
+        return;
+      }
+      const span = document.createElement('span');
+      if (buffer.classes) span.className = buffer.classes;
+      if (buffer.lang) span.lang = buffer.lang;
+      if (karaoke) {
+        span.dataset.at = String(buffer.at);
+        karaokeChunks.push({ el: span, at: buffer.at });
+      }
+      span.textContent = buffer.text;
+      fragment.appendChild(span);
+      buffer = null;
+    }
+
+    function addText(value) {
+      if (!value) return;
+      const state = cueStyle(stack);
+      if (
+        !buffer ||
+        buffer.classes !== state.classes ||
+        buffer.lang !== state.lang ||
+        buffer.at !== segmentTime
+      ) {
+        flush();
+        buffer = { text: '', classes: state.classes, lang: state.lang, at: segmentTime };
+      }
+      buffer.text += value;
+    }
+
+    VTT_TAG.lastIndex = 0;
+    let lastIndex = 0;
+
+    while ((match = VTT_TAG.exec(text))) {
+      addText(decodeEntities(text.slice(lastIndex, match.index)));
+      lastIndex = VTT_TAG.lastIndex;
+
+      const raw = match[1].trim();
+      if (!raw) continue;
+
+      const stamp = parseTimestamp(raw);
+      if (stamp !== null) {
+        flush();
+        segmentTime = relative ? cueStart + stamp : stamp;
+        continue;
+      }
+
+      if (raw[0] === '/') {
+        const name = raw.slice(1).trim().toLowerCase();
+        for (let i = stack.length - 1; i >= 0; i--) {
+          if (stack[i].tag === name) {
+            stack.length = i;
+            break;
+          }
+        }
+        continue;
+      }
+
+      if (/^br\s*\/?$/i.test(raw)) {
+        addText('\n');
+        continue;
+      }
+
+      const tagMatch = /^([a-z][a-z0-9]*)((?:\.[^.\s>]+)*)(?:\s+([\s\S]*))?$/i.exec(raw);
+      if (!tagMatch) continue;
+
+      const tag = tagMatch[1].toLowerCase();
+      if (tag !== 'b' && tag !== 'i' && tag !== 'u' && tag !== 'c' && tag !== 'v' && tag !== 'lang' && tag !== 'ruby' && tag !== 'rt') {
+        continue;
+      }
+
+      stack.push({
+        tag,
+        classes: tagMatch[2] ? tagMatch[2].slice(1).split('.') : [],
+        value: (tagMatch[3] || '').trim(),
+      });
+    }
+
+    addText(decodeEntities(text.slice(lastIndex)));
+    flush();
+    return fragment;
+  }
+
+  function renderCues() {
+    if (!activeTextTrack || chosen === '-1') {
+      clearCaption();
+      return;
+    }
+
+    const cues = activeTextTrack.activeCues;
+    const list = [];
+    if (cues) {
+      for (let i = 0; i < cues.length; i++) {
+        const cue = cues[i];
+        const text = cue && cue.text ? String(cue.text).replace(/\r\n?/g, '\n').trim() : '';
+        if (text) list.push({ cue, text });
+      }
+    }
+    if (!list.length) {
+      holdCaption();
+      return;
+    }
+
+    cancelCaptionHold();
+    lastCueEnd = Math.max(
+      ...list.map(({ cue }) =>
+        Number.isFinite(cue.endTime) ? cue.endTime : cue.startTime
+      )
+    );
+
+    const key = list
+      .map(({ cue, text }) => `${cue.startTime}|${cue.endTime}|${text}`)
+      .join('\u0001');
+
+    if (key !== captionKey) {
+      captionKey = key;
+      karaokeChunks = [];
+      const fragment = document.createDocumentFragment();
+      list.forEach((item, index) => {
+        if (index > 0) fragment.appendChild(document.createTextNode('\n'));
+        fragment.appendChild(buildCueContent(item.text, item.cue));
+      });
+      el.captions.replaceChildren(fragment);
+      el.captions.style.textAlign = normalizeCueAlign(list[0].cue && list[0].cue.align);
+    }
+
+    el.captions.classList.add('on');
+    updateKaraoke(media.currentTime);
+  }
+
+  function normalizeCueAlign(value) {
+    const align = String(value || '').toLowerCase();
+    if (align === 'start' || align === 'left') return 'left';
+    if (align === 'end' || align === 'right') return 'right';
+    return 'center';
+  }
+
+  function updateKaraoke(now) {
+    if (!karaokeChunks.length) return;
+    for (const chunk of karaokeChunks) {
+      const future = chunk.at > now + 0.02;
+      if (chunk.future !== future) {
+        chunk.future = future;
+        chunk.el.classList.toggle('vtt-future', future);
+      }
+    }
+  }
+
+  function nextCueStart(now) {
+    if (!activeTextTrack || !activeTextTrack.cues) return null;
+    const cues = activeTextTrack.cues;
+    let next = null;
+    for (let i = 0; i < cues.length; i++) {
+      const start = cues[i].startTime;
+      if (start > now + 0.01 && (next === null || start < next)) next = start;
+    }
+    return next;
+  }
+
+  function holdCaption() {
+    if (chosen === '-1' || captionKey === '') return;
+    if (captionHoldTimer) return;
+    // Keep the caption on screen while the user is selecting/copying its text.
+    if (captionHasSelection()) return;
+    // Don't keep stale text across a seek or a long silent gap.
+    if (media.currentTime - lastCueEnd > 2.5) {
+      clearCaption();
+      return;
+    }
+
+    // Bridge short gaps by keeping the last caption until the next cue starts
+    // (plus a small margin). Otherwise hold it briefly before hiding it.
+    let delay = 450;
+    const next = nextCueStart(media.currentTime);
+    if (next !== null && next - media.currentTime <= 1.2) {
+      delay = Math.max(120, (next - media.currentTime) * 1000 + 120);
+    }
+
+    captionHoldTimer = window.setTimeout(() => {
+      captionHoldTimer = 0;
+      clearCaption();
+    }, delay);
+  }
+
+  function cancelCaptionHold() {
+    if (captionHoldTimer) {
+      window.clearTimeout(captionHoldTimer);
+      captionHoldTimer = 0;
+    }
+  }
+
+  function captionHasSelection() {
+    const selection = window.getSelection();
+    return !!(
+      selection &&
+      !selection.isCollapsed &&
+      selection.anchorNode &&
+      el.captions.contains(selection.anchorNode)
+    );
+  }
+
+  function clearCaption() {
+    cancelCaptionHold();
+    if (captionKey !== '') {
+      captionKey = '';
+      karaokeChunks = [];
+      el.captions.replaceChildren();
+      el.captions.style.textAlign = '';
+    }
+    el.captions.classList.remove('on');
+  }
+
+  function announce() {
+    if (playerMode === 'idle') return;
+
+    const items = getTracks();
+    if (chosen === 'cc') {
+      setStatus('Captions: embedded CEA-608 track', 'ok');
+      return;
+    }
+    if (chosen !== '-1') {
+      const track = items.find((t) => t.value === chosen);
+      setStatus(`Captions: ${track ? displayLabel(track) : 'selected track'}`, 'ok');
+      return;
+    }
+    if (items.length) {
+      setStatus(
+        `${items.length} caption track${items.length === 1 ? '' : 's'} detected · captions off`,
+        'info'
+      );
+    } else if (hasInBandCaptions()) {
+      setStatus('Embedded captions detected · captions off', 'info');
+    } else if (isLive) {
+      setStatus('Live · no caption tracks in the manifest', 'info');
+    } else {
+      setStatus('Stream loaded · no caption tracks in the manifest', 'info');
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* loading / teardown                                                  */
+  /* ------------------------------------------------------------------ */
+
+  function teardown() {
+    if (pauseLoadTimer) {
+      window.clearTimeout(pauseLoadTimer);
+      pauseLoadTimer = 0;
+    }
+    loadStopped = false;
+
+    if (hls) {
+      try { hls.destroy(); } catch {}
+      hls = null;
+    }
+    playerMode = 'idle';
+
+    if (activeTextTrack) {
+      activeTextTrack.removeEventListener('cuechange', onCueChange);
+      activeTextTrack = null;
+    }
+
+    nativeTracks = [];
+    chosen = '-1';
+    autoPicked = false;
+    userInteracted = false;
+    isLive = false;
+    recoveryAttempts = 0;
+    lastCueEnd = 0;
+
+    el.captionSelect.replaceChildren(new Option('Off', '-1'));
+    el.captionSelect.disabled = true;
+    el.captionSelect.value = '-1';
+    el.cc.hidden = true;
+    el.live.hidden = true;
+    el.stage.classList.remove('has-video');
+    el.play.disabled = true;
+    el.play.classList.remove('playing');
+    el.seek.disabled = true;
+    el.seek.min = '0';
+    el.seek.max = '100';
+    el.seek.value = '0';
+    el.seek.style.setProperty('--fill', '0%');
+    el.position.textContent = '0:00';
+    el.duration.textContent = '--:--';
+    el.viz.classList.remove('playing');
+    clearCaption();
+
+    media.pause();
+    media.removeAttribute('src');
+    try { media.load(); } catch {}
+  }
+
+  function load(rawUrl) {
+    const url = normalizeUrl(rawUrl);
+    if (!url) {
+      setStatus('Enter a valid http(s) stream URL.', 'error');
+      return;
+    }
+    if (location.protocol === 'https:' && url.startsWith('http:')) {
+      el.input.value = url;
+      setStatus('This page is HTTPS, so browsers block insecure http:// media. Use an https:// stream URL.', 'error');
+      return;
+    }
+
+    teardown();
+    el.input.value = url;
+
+    try { history.replaceState(null, '', '?url=' + encodeURIComponent(url)); } catch {}
+    try { localStorage.setItem(LS_URL, url); } catch {}
+
+    baselineTracks = media.textTracks ? Array.from(media.textTracks) : [];
+
+    setStatus('Loading manifest…', 'info');
+    setLoading(true);
+    el.play.disabled = true;
+
+    if (window.Hls && window.Hls.isSupported()) {
+      const Hls = window.Hls;
+      playerMode = 'hls';
+
+      hls = new Hls({
+        subtitleDisplay: false,
+        lowLatencyMode: true,
+        backBufferLength: 90,
+        captionsTextTrack1Label: INBAND_LABEL_PREFIX + '1 (CEA-608)',
+        captionsTextTrack2Label: INBAND_LABEL_PREFIX + '2 (CEA-608)',
+        captionsTextTrack3Label: INBAND_LABEL_PREFIX + '3 (CEA-708)',
+        captionsTextTrack4Label: INBAND_LABEL_PREFIX + '4 (CEA-708)',
+      });
+      // hls.js 1.7 reads this only from the instance property, not the config.
+      hls.subtitleDisplay = false;
+
+      hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+        try {
+          if (hls) hls.loadSource(url);
+        } catch (err) {
+          setLoading(false);
+          setStatus('Could not start playback: ' + (err && err.message ? err.message : 'unknown error'), 'error');
+        }
+      });
+      hls.on(Hls.Events.MANIFEST_PARSED, onManifestParsed);
+      hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
+        if (!hls) return;
+        rebuildCaptions();
+        autoPick();
+      });
+      hls.on(Hls.Events.SUBTITLE_TRACK_SWITCH, () => queueMicrotask(syncTextTracks));
+      hls.on(Hls.Events.LEVEL_LOADED, onLevelLoaded);
+      hls.on(Hls.Events.LEVEL_UPDATED, onLevelLoaded);
+      hls.on(Hls.Events.ERROR, onHlsError);
+
+      hls.attachMedia(media);
+    } else if (media.canPlayType('application/vnd.apple.mpegurl')) {
+      playerMode = 'native';
+      media.src = url;
+      media.addEventListener('loadedmetadata', onNativeMetadata, { once: true });
+    } else {
+      playerMode = 'idle';
+      setLoading(false);
+      setStatus('HLS playback is not supported in this browser. Try Chrome, Edge, Firefox, or Safari.', 'error');
+    }
+  }
+
+  function onManifestParsed() {
+    if (!hls) return;
+    setLoading(false);
+    el.play.disabled = false;
+    rebuildCaptions();
+    autoPick();
+    syncTextTracks();
+    updateProgress();
+    if (!autoPicked) announce();
+    scheduleCaptionRefresh();
+    tryAutoPlay();
+    if (media.paused) schedulePauseLoadStop();
+  }
+
+  function onNativeMetadata() {
+    if (playerMode !== 'native') return;
+    setLoading(false);
+    el.play.disabled = false;
+    isLive = !Number.isFinite(media.duration);
+    rebuildCaptions();
+    autoPick();
+    syncTextTracks();
+    updateProgress();
+    if (!autoPicked) announce();
+    scheduleCaptionRefresh();
+    tryAutoPlay();
+  }
+
+  function onLevelLoaded(_event, data) {
+    const live = !!(data && data.details && data.details.live);
+    if (live !== isLive) {
+      isLive = live;
+      updateProgress();
+      if (playerMode === 'hls') announce();
+    }
+  }
+
+  function onHlsError(_event, data) {
+    if (!hls || !data) return;
+
+    if (!data.fatal) {
+      // hls.js retries and recovers non-fatal errors on its own.
+      return;
+    }
+
+    const Hls = window.Hls;
+    const codecError = data.details === 'manifestIncompatibleCodecsError';
+
+    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !codecError && recoveryAttempts < 2) {
+      recoveryAttempts += 1;
+      try {
+        hls.recoverMediaError();
+        return;
+      } catch {}
+    }
+
+    setLoading(false);
+    el.play.disabled = true;
+
+    const code = data.response && data.response.code ? ` (HTTP ${data.response.code})` : '';
+    let message;
+
+    if (codecError) {
+      message =
+        'This stream uses codecs this browser cannot play (often AAC/H.264 in a browser build without proprietary codecs). Try Chrome, Edge, Safari, or Firefox.';
+    } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+      message =
+        data.details === 'manifestLoadError'
+          ? `Could not load the playlist${code}. Check the URL, and make sure the stream server allows cross-origin requests (CORS).`
+          : `Network error while loading the stream${code}. The stream may be offline, geo-blocked, or missing CORS headers.`;
+    } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+      message = 'This stream uses a codec or container this browser cannot play after several recovery attempts.';
+    } else {
+      message = `Playback error: ${data.details || 'unknown error'}.`;
+    }
+
+    setStatus(message, 'error');
+  }
+
+  function tryAutoPlay() {
+    const promise = media.play();
+    if (promise && typeof promise.catch === 'function') {
+      promise.catch(() => schedulePauseLoadStop(600));
+    }
+  }
+
+  function stopLoadingWhilePaused() {
+    if (playerMode !== 'hls' || !hls || !media.paused || media.ended) return;
+    if (loadStopped) return;
+    try {
+      hls.stopLoad();
+      loadStopped = true;
+    } catch {}
+  }
+
+  function schedulePauseLoadStop(delay = 2000) {
+    if (playerMode !== 'hls' || !hls) return;
+    if (pauseLoadTimer) window.clearTimeout(pauseLoadTimer);
+    pauseLoadTimer = window.setTimeout(() => {
+      pauseLoadTimer = 0;
+      stopLoadingWhilePaused();
+    }, delay);
+  }
+
+  function scheduleCaptionRefresh() {
+    [500, 1500, 3500].forEach((ms) => {
+      window.setTimeout(() => {
+        if (playerMode === 'idle') return;
+        rebuildCaptions();
+        autoPick();
+        applyInBandModes();
+        syncTextTracks();
+      }, ms);
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* transport                                                           */
+  /* ------------------------------------------------------------------ */
+
+  function updateProgress() {
+    if (isLive) {
+      el.live.hidden = false;
+      el.duration.textContent = 'LIVE';
+      const seekable = media.seekable;
+
+      if (seekable && seekable.length) {
+        const start = seekable.start(seekable.length - 1);
+        const end = seekable.end(seekable.length - 1);
+        el.seek.min = String(start);
+        el.seek.max = String(end);
+        el.seek.disabled = !(end - start > 2);
+        if (!seeking) {
+          el.seek.value = String(Math.min(Math.max(media.currentTime, start), end));
+        }
+        el.position.textContent = '-' + formatTime(Math.max(0, end - media.currentTime));
+      } else {
+        el.seek.disabled = true;
+        el.position.textContent = formatTime(media.currentTime);
+      }
+    } else {
+      el.live.hidden = true;
+      const duration = Number.isFinite(media.duration) ? media.duration : 0;
+      el.seek.min = '0';
+      el.seek.max = String(duration);
+      el.seek.disabled = !(duration > 0);
+      if (!seeking) el.seek.value = String(Math.min(media.currentTime, duration));
+      el.position.textContent = formatTime(media.currentTime);
+      el.duration.textContent = duration > 0 ? formatTime(duration) : '--:--';
+    }
+    paintRange(el.seek);
+  }
+
+  function togglePlay() {
+    if (playerMode === 'idle') return;
+    if (media.paused) {
+      const promise = media.play();
+      if (promise && typeof promise.catch === 'function') promise.catch(() => {});
+    } else {
+      media.pause();
+    }
+  }
+
+  function nudge(delta) {
+    let max = Infinity;
+    if (Number.isFinite(media.duration)) max = media.duration;
+    else if (media.seekable && media.seekable.length) {
+      max = media.seekable.end(media.seekable.length - 1);
+    }
+    if (!Number.isFinite(max)) return;
+    const target = Math.max(0, Math.min(media.currentTime + delta, max));
+    try { media.currentTime = target; } catch {}
+  }
+
+  function changeVolume(delta) {
+    media.volume = Math.min(1, Math.max(0, Number((media.volume + delta).toFixed(2))));
+    media.muted = false;
+    syncVolume();
+  }
+
+  function syncVolume() {
+    const volume = media.muted ? 0 : media.volume;
+    el.volume.value = String(volume);
+    paintRange(el.volume);
+    el.mute.classList.toggle('muted', volume === 0);
+    el.mute.setAttribute('aria-label', volume === 0 ? 'Unmute' : 'Mute');
+  }
+
+  function toggleCaptions() {
+    if (chosen !== '-1') {
+      selectCaption('-1');
+      return;
+    }
+    const items = getTracks();
+    if (items.length) {
+      const preferred = items.filter((t) => !t.forced);
+      const pick = (preferred.length ? preferred : items)[0];
+      selectCaption(pick.value);
+    } else if (hasInBandCaptions()) {
+      selectCaption('cc');
+    } else {
+      setStatus('No caption tracks were found for this stream.', 'info');
+    }
+  }
+
+  function jumpToLive() {
+    if (!isLive) return;
+    const seekable = media.seekable;
+    if (seekable && seekable.length) {
+      try {
+        media.currentTime = Math.max(
+          seekable.start(seekable.length - 1),
+          seekable.end(seekable.length - 1) - 0.3
+        );
+      } catch {}
+      if (media.paused) {
+        const promise = media.play();
+        if (promise && typeof promise.catch === 'function') promise.catch(() => {});
+      }
+    }
+  }
+
+  function updateVideo() {
+    const hasVideo = media.videoWidth > 0 && media.videoHeight > 0;
+    el.stage.classList.toggle('has-video', hasVideo);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* events                                                              */
+  /* ------------------------------------------------------------------ */
+
+  el.form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    load(el.input.value);
+  });
+
+  el.demo.addEventListener('click', (event) => {
+    event.preventDefault();
+    el.input.value = DEMO_URL;
+    load(DEMO_URL);
+  });
+
+  el.play.addEventListener('click', togglePlay);
+  el.live.addEventListener('click', jumpToLive);
+
+  media.addEventListener('play', () => {
+    el.play.classList.add('playing');
+    el.play.setAttribute('aria-label', 'Pause');
+    el.viz.classList.add('playing');
+
+    if (pauseLoadTimer) {
+      window.clearTimeout(pauseLoadTimer);
+      pauseLoadTimer = 0;
+    }
+    if (loadStopped && hls && playerMode === 'hls') {
+      loadStopped = false;
+      try { hls.startLoad(); } catch {}
+    }
+  });
+
+  media.addEventListener('pause', () => {
+    el.play.classList.remove('playing');
+    el.play.setAttribute('aria-label', 'Play');
+    el.viz.classList.remove('playing');
+    schedulePauseLoadStop();
+  });
+
+  media.addEventListener('timeupdate', () => {
+    updateProgress();
+    updateKaraoke(media.currentTime);
+  });
+  media.addEventListener('durationchange', updateProgress);
+  media.addEventListener('progress', updateProgress);
+  media.addEventListener('seeking', () => {
+    lastCueEnd = -Infinity;
+    cancelCaptionHold();
+    clearCaption();
+  });
+
+  media.addEventListener('seeked', () => {
+    updateProgress();
+    updateKaraoke(media.currentTime);
+  });
+  media.addEventListener('volumechange', syncVolume);
+  media.addEventListener('ratechange', () => {
+    el.rate.value = String(media.playbackRate);
+  });
+
+  media.addEventListener('loadedmetadata', () => {
+    updateVideo();
+    updateProgress();
+  });
+  media.addEventListener('loadeddata', updateVideo);
+  media.addEventListener('resize', updateVideo);
+
+  media.addEventListener('error', () => {
+    if (playerMode !== 'native') return;
+    setLoading(false);
+    setStatus('Could not load this stream. Check the URL and that the server allows CORS.', 'error');
+  });
+
+  el.seek.addEventListener('input', () => {
+    seeking = true;
+    const target = Number(el.seek.value);
+    if (Number.isFinite(target)) {
+      try { media.currentTime = target; } catch {}
+    }
+    paintRange(el.seek);
+  });
+
+  el.seek.addEventListener('change', () => {
+    seeking = false;
+    updateProgress();
+  });
+
+  window.addEventListener('pointerup', () => {
+    if (seeking) {
+      seeking = false;
+      updateProgress();
+    }
+  });
+
+  el.volume.addEventListener('input', () => {
+    media.volume = Number(el.volume.value);
+    media.muted = media.volume === 0;
+    syncVolume();
+  });
+
+  el.mute.addEventListener('click', () => {
+    media.muted = !media.muted;
+  });
+
+  el.rate.addEventListener('change', () => {
+    media.playbackRate = Number(el.rate.value) || 1;
+  });
+
+  el.captionSelect.addEventListener('change', () => {
+    selectCaption(el.captionSelect.value);
+  });
+
+  document.addEventListener('selectionchange', () => {
+    if (captionHasSelection()) cancelCaptionHold();
+  });
+
+  function onTextTracksChanged() {
+    window.clearTimeout(tracksTimer);
+    tracksTimer = window.setTimeout(() => {
+      if (playerMode === 'idle') return;
+      rebuildCaptions();
+      const wasAuto = autoPicked;
+      autoPick();
+      applyInBandModes();
+      syncTextTracks();
+      if (!wasAuto && autoPicked) announce();
+    }, 60);
+  }
+
+  if (media.textTracks) {
+    media.textTracks.addEventListener('addtrack', onTextTracksChanged);
+    media.textTracks.addEventListener('removetrack', onTextTracksChanged);
+    media.textTracks.addEventListener('change', onTextTracksChanged);
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const target = event.target;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'SELECT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+
+    switch (event.key) {
+      case ' ':
+      case 'k':
+      case 'K':
+        event.preventDefault();
+        togglePlay();
+        break;
+      case 'ArrowLeft':
+        event.preventDefault();
+        nudge(-10);
+        break;
+      case 'ArrowRight':
+        event.preventDefault();
+        nudge(10);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        changeVolume(0.05);
+        break;
+      case 'ArrowDown':
+        event.preventDefault();
+        changeVolume(-0.05);
+        break;
+      case 'm':
+      case 'M':
+        media.muted = !media.muted;
+        break;
+      case 'c':
+      case 'C':
+        toggleCaptions();
+        break;
+    }
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* init                                                                */
+  /* ------------------------------------------------------------------ */
+
+  function buildViz() {
+    const count = 36;
+    for (let i = 0; i < count; i++) {
+      const bar = document.createElement('span');
+      bar.style.setProperty('--h', (0.25 + Math.random() * 0.75).toFixed(2));
+      bar.style.setProperty('--d', (0.65 + Math.random() * 0.95).toFixed(2) + 's');
+      bar.style.setProperty('--delay', (-Math.random() * 1.6).toFixed(2) + 's');
+      el.viz.appendChild(bar);
+    }
+  }
+
+  function init() {
+    buildViz();
+    syncVolume();
+    paintRange(el.volume);
+    paintRange(el.seek);
+
+    let saved = '';
+    try { saved = localStorage.getItem(LS_URL) || ''; } catch {}
+
+    const queryUrl = new URLSearchParams(location.search).get('url');
+    if (queryUrl) {
+      el.input.value = queryUrl;
+      load(queryUrl);
+    } else if (saved) {
+      el.input.value = saved;
+      setStatus('Ready · load your last stream or paste a new URL', 'info');
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
